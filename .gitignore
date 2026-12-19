@@ -1,0 +1,10 @@
+# A firm's own records — never part of the published package
+data/
+*-data/
+test-export/
+trial-test-export/
+*.zip
+
+# Python noise
+__pycache__/
+*.pyc

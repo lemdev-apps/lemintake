@@ -1,0 +1,62 @@
+# LemIntake — Start Here (one page)
+
+**What it is:** every contact your office gets becomes one ticket, on the
+right client's file, with a due time — so nothing gets lost and you can
+prove what happened, in order. It runs on your own machine. Nothing is
+sent anywhere by this app; a "reply to client" is a saved record you can
+read back, not a message that goes out.
+
+## The free trial (the whole deal, in plain words)
+**Free for 3 days. Then $69 a month. Cancel before day 3 and you pay
+nothing.** The clock starts the first time you run it, and every
+screen shows how many free days are left. On day 4 the app stops
+taking *new* tickets — but everything you already recorded stays
+fully open: read it, work it, export all of it, free, forever. Your
+records are never held hostage. Check the trial itself:
+`python3 test_trial.py` (14 checks).
+
+## Run it
+1. You need Python 3 on the machine (Mac and most Linux have it;
+   Windows: python.org — this is the one setup step, said plainly).
+2. Copy this folder anywhere, e.g. your Documents folder.
+3. In that folder run: `python3 app.py`
+4. Open this in your browser: http://127.0.0.1:8790/
+5. Stop it: close the window / Ctrl-C. Your records are in
+   `data/store.json` — one file you can open and read yourself.
+
+## The five screens
+- **Tickets** (home) — everything on the desk, newest first. One tap
+  takes you to any ticket.
+- **New Ticket** — one form per contact. Pick a starter (first call,
+  damage reported, documents needed, client asking for an update) to
+  pre-fill it, or just type. Pick the client's file, or type a new
+  client to start a new file.
+- **Ticket** — the whole story of one contact: what they said, the
+  status buttons, your private notes (never sent) kept apart from
+  replies to the client (saved here — the app does not send), and the
+  timeline of everything that happened, in order. When a ticket is
+  Closed it locks — nobody can quietly rewrite it.
+- **Chase List** — what is overdue, oldest first. Work it top to bottom.
+- **Dashboard** — the whole desk on one screen: how many files, how
+  many tickets, what is overdue, how people reach you.
+- **Export** — one click downloads a zip with every record as plain
+  readable files. Your data is yours: take it and leave any time.
+
+## Honest limits (said up front)
+- Email arrives as files: save `.eml`/`.mbox` files into a folder and
+  run `python3 mail_import.py <folder>` — each message becomes a
+  ticket on the right client's file, and importing twice never makes
+  a ticket twice. It does not log into any mailbox by itself, and
+  attachments are not filed yet (the message text is).
+- There is no password or user accounts yet: run it on a machine and
+  network you control.
+- One data file: proven fast at the sizes measured in `load_test.py`
+  (run it yourself: `python3 load_test.py`).
+
+## Check it yourself
+```
+python3 test_core.py   # 14 checks on the engine
+python3 cold_run.py    # 9 checks: a first-time user's exact taps
+python3 test_trial.py  # 14 checks on the free-trial rules above
+python3 test_mail.py   # 11 checks: email files become tickets
+```
