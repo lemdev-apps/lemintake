@@ -128,6 +128,41 @@ tpl_ok = (len(TEMPLATES) >= 4 and all(
 check("C14 starter templates complete and unique", tpl_ok,
       f"{len(TEMPLATES)} templates: {[t['id'] for t in TEMPLATES]}")
 
+# --- SLA-lite clocks (F5 remainder, 2026-12-23) -------------------------
+# Own store, timestamps set by hand so the clock math is exact:
+# ticket 1 created 3h ago, first reply 1h after creation (60 minutes);
+# ticket 2 created 2h ago, never answered; ticket 3 closed unanswered.
+SLA_DATA = os.path.join(HERE, "sla-test-data")
+shutil.rmtree(SLA_DATA, ignore_errors=True)
+s2 = Store(SLA_DATA)
+m = s2.create_matter("SLA Client", "SLA matter")
+base = datetime.now(timezone.utc).replace(microsecond=0)
+x1 = s2.create_ticket(m["id"], "email", "sla@example.test",
+                      "SLA: answered in an hour", "Body one.")
+x2 = s2.create_ticket(m["id"], "phone", "sla@example.test",
+                      "SLA: never answered", "Body two.")
+x3 = s2.create_ticket(m["id"], "web", "sla@example.test",
+                      "SLA: closed unanswered", "Body three.")
+s2.add_entry(x1["id"], "public", "First answer on the record.")
+now = datetime.now(timezone.utc)
+x1 = s2.get_ticket(x1["id"]); x2 = s2.get_ticket(x2["id"]); x3 = s2.get_ticket(x3["id"])
+x1["created_at"] = (base - timedelta(hours=3)).isoformat(timespec="seconds")
+for e in x1["timeline"]:
+    if e["kind"] == "reply":
+        e["ts"] = (base - timedelta(hours=2)).isoformat(timespec="seconds")
+x2["created_at"] = (base - timedelta(hours=2)).isoformat(timespec="seconds")
+for step in ("Open", "Pending", "Solved", "Closed"):
+    s2.set_status(x3["id"], step)
+s2.save()
+s2 = Store(SLA_DATA)  # reload from disk, like the real app does
+sla = s2.sla()
+check("C15 SLA-lite: first-reply clocks read the timelines exactly",
+      Store.first_reply_at(s2.get_ticket(x1["id"]))
+      == (base - timedelta(hours=2)).isoformat(timespec="seconds")
+      and sla == {"awaiting_first_reply": 1, "oldest_awaiting_id": x2["id"],
+                  "replied_tickets": 1, "first_reply_avg_minutes": 60.0},
+      f"sla {sla}")
+
 fails = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(fails)}/{len(results)} checks PASS"
       + (f" — FAILED: {fails}" if fails else ""))

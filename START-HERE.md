@@ -1,5 +1,9 @@
 # LemIntake — Start Here (one page)
 
+**Every contact on the right client's file, chased and provable, on
+your own machine.** For the owner or office manager of a small firm
+who loses money when a contact isn't written down.
+
 **What it is:** every contact your office gets becomes one ticket, on the
 right client's file, with a due time — so nothing gets lost and you can
 prove what happened, in order. It runs on your own machine. Nothing is
@@ -7,13 +11,16 @@ sent anywhere by this app; a "reply to client" is a saved record you can
 read back, not a message that goes out.
 
 ## The free trial (the whole deal, in plain words)
-**Free for 3 days. Then $69 a month. Cancel before day 3 and you pay
-nothing.** The clock starts the first time you run it, and every
-screen shows how many free days are left. On day 4 the app stops
-taking *new* tickets — but everything you already recorded stays
-fully open: read it, work it, export all of it, free, forever. Your
-records are never held hostage. Check the trial itself:
-`python3 test_trial.py` (14 checks).
+**Free for 3 days. Then $69.00 a month, flat for your whole firm.
+Cancel before day 3 and you pay nothing.** The clock starts the first
+time you run it, and every screen shows how many free days are left.
+On day 4 the app stops taking *new* tickets — but everything you
+already recorded stays fully open: read it, work it, export all of
+it, free, forever. Your records are never held hostage. To start the
+$69 month, use the payment link at store.lemdev.com (the same 3 free
+days are on the link) — a person sets you up the same day. Questions:
+desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
+(14 checks).
 
 ## Run it
 1. You need Python 3 on the machine (Mac and most Linux have it;
@@ -24,7 +31,7 @@ records are never held hostage. Check the trial itself:
 5. Stop it: close the window / Ctrl-C. Your records are in
    `data/store.json` — one file you can open and read yourself.
 
-## The five screens
+## The six screens
 - **Tickets** (home) — everything on the desk, newest first. One tap
   takes you to any ticket.
 - **New Ticket** — one form per contact. Pick a starter (first call,
@@ -38,7 +45,8 @@ records are never held hostage. Check the trial itself:
   Closed it locks — nobody can quietly rewrite it.
 - **Chase List** — what is overdue, oldest first. Work it top to bottom.
 - **Dashboard** — the whole desk on one screen: how many files, how
-  many tickets, what is overdue, how people reach you.
+  many tickets, what is overdue, who is still waiting for a
+  first reply (and how long first replies take), how people reach you.
 - **Export** — one click downloads a zip with every record as plain
   readable files. Your data is yours: take it and leave any time.
 
@@ -55,8 +63,8 @@ records are never held hostage. Check the trial itself:
 
 ## Check it yourself
 ```
-python3 test_core.py   # 14 checks on the engine
-python3 cold_run.py    # 9 checks: a first-time user's exact taps
+python3 test_core.py   # 15 checks on the engine
+python3 cold_run.py    # 10 checks: a first-time user's exact taps
 python3 test_trial.py  # 14 checks on the free-trial rules above
 python3 test_mail.py   # 11 checks: email files become tickets
 ```

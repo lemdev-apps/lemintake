@@ -1,8 +1,17 @@
 # LemIntake
 
-**Every contact your office gets becomes one ticket, on the right
-client's file, with a due time — so nothing gets lost, and you can
-prove what happened, in order.**
+**Every contact on the right client's file, chased and provable, on
+your own machine.**
+For the owner or office manager of a small firm who loses money
+when a contact isn't written down.
+
+**Free for 3 days. Then $69.00 a month, flat for your whole firm.
+Cancel before day 3 and you pay nothing.**
+
+Day 4: new tickets stop — your records stay readable and exportable
+forever. Start the $69 month: the payment link is at
+[store.lemdev.com](https://store.lemdev.com) — a person sets you up
+the same day. Questions: desk@lemdev.com.
 
 LemIntake is a small intake and ticket tracker for small firms. It
 runs on your own machine. Your client records never leave it: there
@@ -15,23 +24,37 @@ Questions: desk@lemdev.com
 
 ---
 
-## The ask, in plain words
+## The call you didn't write down is the claim you can't prove.
 
-**Free for 3 days. Then $69 a month. Cancel before day 3 and you
-pay nothing.**
+Every small firm loses the same money the same way: a call, an
+email, a walk-in — and later nobody can prove who said what, when,
+or whether anyone chased it. LemIntake turns every contact into one
+ticket on the right client's file: a due time, a timeline that
+proves the order of events, a private-notes side your client never
+sees, and a lock when the ticket closes so the record can't be
+quietly rewritten. It runs on your own machine. Your client records
+never sit on a stranger's server, and there is no per-seat meter
+running — one flat price covers the firm.
 
-- **Who it's for:** the owner or office manager of a small firm
-  (roughly 3–20 people) who loses money when a call, an email, or a
-  walk-in isn't written down, chased, and provable later.
-- **What happens the moment you say yes:** you download this folder,
-  run one command (below), and your free 3 days start. Every screen
-  shows how many free days are left — no surprises. When the 3 days
-  are up, keeping new tickets coming is $69 a month, flat, for the
-  whole firm. No per-person meter.
-- **What happens if you say nothing:** on day 4 the app stops taking
-  *new* tickets. Everything you already recorded stays fully open —
-  read it, work it, or export all of it in one click, free, forever.
-  Your records are never held hostage to make you pay.
+**Free for 3 days. Then $69.00 a month, flat for your whole firm.
+Cancel before day 3 and you pay nothing.**
+
+Three days is short on purpose: put real contacts through it and
+the desk proves itself or it doesn't. On day 4, if you do nothing,
+new tickets stop — everything you recorded stays open to read and
+export, free, forever. Your records are never the hostage. To start
+the $69 month, use the payment link at
+[store.lemdev.com](https://store.lemdev.com) (the same 3 free days
+are on the link) — a person sets you up the same day. Questions
+first: desk@lemdev.com.
+
+**The honest limits, before money:** contacts are typed in, or
+arrive as email files saved into one folder (it does not log into
+your mailbox, and email attachments aren't filed yet). No user
+accounts or passwords yet. No installer — it runs where Python 3
+already lives, and we stand it up with you. Comfortable for a small
+firm's daily volume; not built for thousands of edits a day
+(measured, not guessed — the numbers are below).
 
 ## What it does
 
@@ -47,6 +70,9 @@ pay nothing.**
   time. Exit whenever you like; your records go with you.
 - **Four starter templates** for the contacts a small firm gets every
   week, so nobody starts from a blank page.
+- **First-reply clocks:** every ticket shows how long it waited for
+  its first answer, and the dashboard counts the tickets still
+  waiting — the list where new business quietly dies, in the open.
 - **Email files become tickets:** save `.eml` or `.mbox` files into a
   folder, run one command, and each message files itself on the right
   client's matter — a known sender lands back on their existing file,
@@ -91,8 +117,8 @@ open and read yourself. Full one-page guide: [START-HERE.md](START-HERE.md).
 Every claim above is tested by scripts in this folder:
 
 ```
-python3 test_core.py    # 14 checks: the engine, end to end
-python3 cold_run.py     # 9 checks: a first-time user's exact taps
+python3 test_core.py    # 15 checks: the engine, end to end
+python3 cold_run.py     # 10 checks: a first-time user's exact taps
 python3 test_trial.py   # 14 checks: the trial rules, incl. day 4
 python3 test_mail.py    # 11 checks: email files -> tickets, incl.
                         # no duplicates and the day-4 gate

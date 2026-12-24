@@ -192,6 +192,46 @@ class Store:
                 out.append(t)
         return sorted(out, key=lambda t: t["due_at"])
 
+    # ---- SLA-lite clocks (F5 remainder, 2026-12-23) -------------------
+    @staticmethod
+    def first_reply_at(ticket):
+        """Timestamp of the first public reply on a ticket, or None.
+        A reply in this app is a saved record (never a send) — the
+        clock measures how fast the office first answered on the
+        record, which is the number intake lives or dies by."""
+        for e in ticket["timeline"]:
+            if e["kind"] == "reply":
+                return e["ts"]
+        return None
+
+    def awaiting_first_reply(self):
+        """Open tickets nobody has answered yet, oldest first — the
+        list where new business quietly dies."""
+        out = []
+        for t in self.data["tickets"]:
+            if t["status"] in ("Solved", "Closed"):
+                continue
+            if self.first_reply_at(t) is None:
+                out.append(t)
+        return sorted(out, key=lambda t: t["created_at"])
+
+    def sla(self):
+        """First-reply clocks for the dashboard. Computed from the
+        same timelines the screens show — no separate numbers."""
+        awaiting = self.awaiting_first_reply()
+        waits = []
+        for t in self.data["tickets"]:
+            fr = self.first_reply_at(t)
+            if fr is not None:
+                created = datetime.fromisoformat(t["created_at"])
+                answered = datetime.fromisoformat(fr)
+                waits.append((answered - created).total_seconds() / 60.0)
+        return {"awaiting_first_reply": len(awaiting),
+                "oldest_awaiting_id": awaiting[0]["id"] if awaiting else None,
+                "replied_tickets": len(waits),
+                "first_reply_avg_minutes": (round(sum(waits) / len(waits), 1)
+                                            if waits else None)}
+
     # ---- owner summary (dashboard) ---------------------------------
     def summary(self, at=None):
         """Counts for the owner dashboard. Computed from the same records

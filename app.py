@@ -6,7 +6,7 @@ LemIntake never sends anything. A "reply to client" is a saved record.
 import html
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -181,6 +181,29 @@ or just type.</p>
 <a class='btn light' href='/'>Back to Tickets</a>""")
 
 
+def fmt_span(minutes):
+    """Minutes as plain words: 45m / 2h 05m / 1d 3h."""
+    m = int(round(minutes))
+    if m < 60:
+        return f"{m}m"
+    if m < 60 * 24:
+        return f"{m // 60}h {m % 60:02d}m"
+    return f"{m // (60 * 24)}d {(m % (60 * 24)) // 60}h"
+
+
+def first_reply_line(t):
+    """The SLA-lite clock for one ticket, in plain words."""
+    fr = store.first_reply_at(t)
+    created = datetime.fromisoformat(t["created_at"])
+    if fr is not None:
+        mins = (datetime.fromisoformat(fr) - created).total_seconds() / 60.0
+        return f"First reply after {fmt_span(mins)}"
+    if t["status"] in ("Solved", "Closed"):
+        return "No first reply was recorded"
+    wait = (datetime.now(timezone.utc) - created).total_seconds() / 60.0
+    return f"Not yet — waiting {fmt_span(wait)} so far"
+
+
 def ticket_page(tid):
     t = store.get_ticket(tid)
     m = store.get_matter(t["matter_id"])
@@ -206,7 +229,8 @@ def ticket_page(tid):
 <div class='card'><b>Client file:</b> {m['id']} — {html.escape(m['client'])} · {html.escape(m['name'])}<br>
 <b>Status:</b> <span class='pill {t['status']}'>{t['status']}</span>{od} ·
 <b>How:</b> {CHANNEL_WORDS.get(t['channel'], html.escape(t['channel']))}<br>
-<b>From:</b> {html.escape(t['from'])} · <b>Due:</b> {fmt_dt(t['due_at'])}</div>
+<b>From:</b> {html.escape(t['from'])} · <b>Due:</b> {fmt_dt(t['due_at'])}<br>
+<b>First reply:</b> {first_reply_line(t)}</div>
 <div class='card'><b>What they said:</b><br>{html.escape(t['body'])}</div>
 {buttons}
 <h2>Add to this ticket</h2>
@@ -223,6 +247,18 @@ def ticket_page(tid):
 
 def dashboard_page():
     s = store.summary()
+    sla = store.sla()
+    if sla["awaiting_first_reply"]:
+        awaiting = (f"<p><span class='badge'>{sla['awaiting_first_reply']} "
+                    f"WAITING FOR A FIRST REPLY</span> Oldest is "
+                    f"<a href='/ticket/{sla['oldest_awaiting_id']}'>"
+                    f"{sla['oldest_awaiting_id']}</a>.</p>")
+    else:
+        awaiting = "<p>Every open ticket has a first reply. Good.</p>"
+    if sla["first_reply_avg_minutes"] is not None:
+        awaiting += (f"<p>First replies so far average "
+                     f"<b>{fmt_span(sla['first_reply_avg_minutes'])}</b> "
+                     f"across {sla['replied_tickets']} answered ticket(s).</p>")
     if s["overdue"]:
         overdue = (f"<p><span class='badge'>{s['overdue']} OVERDUE</span> "
                    f"Oldest is <a href='/ticket/{s['oldest_overdue_id']}'>"
@@ -242,6 +278,8 @@ def dashboard_page():
 <b>{s['audit_events']}</b> audit events logged</div>
 <h2>Needs chasing</h2>
 {overdue}
+<h2>Waiting for a first reply</h2>
+{awaiting}
 <h2>Tickets by status</h2>
 {status_rows}
 <h2>Tickets by how people reach you</h2>

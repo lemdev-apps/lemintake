@@ -94,6 +94,14 @@ try:
           "New lead — first call" in form and "Waiting on documents" in form
           and "New damage reported" in form2 and "What happened:" in form2,
           "all starters on /new; picking one pre-fills subject + body")
+    st, tpage = get("/ticket/T-001")
+    st, dash = get("/dashboard")
+    check("R10 SLA-lite clocks show on ticket + dashboard",
+          "First reply:" in tpage and "Not yet — waiting" in tpage
+          and "Waiting for a first reply" in dash
+          and "1 WAITING FOR A FIRST REPLY" in dash,
+          "ticket shows its own first-reply clock; dashboard counts "
+          "the one unanswered open ticket")
     with urllib.request.urlopen(BASE + "/export", timeout=10) as r:
         zbytes = r.read()
         cd = r.headers.get("Content-Disposition", "")
