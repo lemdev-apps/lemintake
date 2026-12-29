@@ -91,6 +91,20 @@ check("T8 day 4: existing ticket still works (status + note)",
               for e in s.get_ticket("T-001")["timeline"]),
       "status Open; post-trial note is on the timeline")
 
+# --- Day 4: claim facts on an existing matter are NOT gated ------------
+# (PA fields slice, 2026-12-29.) The clock above is still day 4 and
+# T7 just proved new matters/tickets are refused. Filling in facts
+# on a file that already exists is data entry, not creation — the
+# gate must not touch it.
+s.update_matter_fields(m["id"], {"claim_number": "CLM-TRIAL-1",
+                                  "peril": "hail", "phone": "555-0139"})
+_tf = Store.matter_fields(s.get_matter(m["id"]))
+check("T15 day 4: filling in an existing file's claim facts still works",
+      _tf["claim_number"] == "CLM-TRIAL-1" and _tf["peril"] == "hail"
+      and _tf["phone"] == "555-0139",
+      "facts recorded on the existing matter while the gate is up; "
+      "the gate guards new matters/tickets only")
+
 files, counts = s.export_all(EXPORT)
 with open(os.path.join(EXPORT, "tickets.json"), encoding="utf-8") as f:
     exported = json.load(f)

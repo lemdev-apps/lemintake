@@ -163,6 +163,109 @@ check("C15 SLA-lite: first-reply clocks read the timelines exactly",
                   "replied_tickets": 1, "first_reply_avg_minutes": 60.0},
       f"sla {sla}")
 
+# --- Structured claim fields (PA fields slice, 2026-12-29) ---------------
+FIELDS_DATA = os.path.join(HERE, "fields-test-data")
+FIELDS_EXPORT = os.path.join(HERE, "fields-test-export")
+for d in (FIELDS_DATA, FIELDS_EXPORT):
+    shutil.rmtree(d, ignore_errors=True)
+s3 = Store(FIELDS_DATA)
+FULL = {"insured_name": "Sample, Dana (DEMO)",
+        "second_insured": "Sample, Lee (DEMO)",
+        "coinsured_email": "lee@sample.test", "phone": "555-0100",
+        "date_of_loss": "2026-12-01", "peril": "Wind",
+        "claim_number": "CLM-778899", "claim_type": "Roof / wind",
+        "policy_number": "POL-12345", "mortgagee": "First Sample Bank",
+        "deductible": "$1,000"}
+fm = s3.create_matter("Sample, Dana (DEMO)", "Roof claim — fields",
+                      fields=FULL)
+s3 = Store(FIELDS_DATA)  # reload from disk, like the real app does
+got = Store.matter_fields(s3.get_matter(fm["id"]))
+check("C16 claim fields save and read back exact (peril normalized)",
+      got == dict(FULL, peril="wind"),
+      f"all 11 fields read back from a fresh load; peril 'Wind' "
+      f"stored as 'wind'; fields {got}")
+
+refusals = []
+for fn in (lambda: s3.create_matter("Bad Peril", "Nope",
+                                    fields={"peril": "tornado"}),
+           lambda: s3.update_matter_fields(fm["id"], {"peril": "flood"})):
+    try:
+        fn()
+        refusals.append("")
+    except ValueError as e:
+        refusals.append(str(e))
+check("C17 peril outside the approved list refused in plain words",
+      all("Peril must be one of: wind, water, fire, hail, lightning, "
+          "other" in r for r in refusals)
+      and Store.matter_fields(s3.get_matter(fm["id"]))["peril"] == "wind"
+      and len(s3.data["matters"]) == 1,
+      f"both refusals in plain words; stored peril untouched; "
+      f"no matter created by the refused call. Refusals: {refusals}")
+
+gm = s3.create_matter("Gap Client", "Gap matter",
+                      fields={"claim_number": "CLM-100", "peril": "water"})
+gap_before = s3.missing_facts(gm)
+s3.update_matter_fields(gm["id"], {"phone": "555-0111",
+                                   "date_of_loss": "2026-11-30"})
+gap_after = s3.missing_facts(s3.get_matter(gm["id"]))
+check("C18 gap list names the missing core facts, and shrinks as they fill",
+      gap_before == ["phone", "date_of_loss", "claim_type", "mortgagee"]
+      and gap_after == ["claim_type", "mortgagee"],
+      f"before {gap_before}; after phone + date of loss {gap_after}")
+
+by_num = s3.find_matter_by_claim_number("clm-778899")
+in_text = s3.find_matter_by_claim_number_in_text(
+    "Carrier letter re: claim CLM-778899 — please respond.")
+partial = s3.find_matter_by_claim_number_in_text(
+    "A note about CLM-7788 only.")
+check("C19 claim-number lookup: exact, in-text, never partial",
+      by_num is not None and by_num["id"] == fm["id"]
+      and in_text is not None and in_text["id"] == fm["id"]
+      and partial is None,
+      f"exact (lowercase query) -> {by_num and by_num['id']}; "
+      f"in a sentence -> {in_text and in_text['id']}; "
+      f"partial number CLM-7788 -> {partial}")
+
+MIG_DATA = os.path.join(HERE, "migration-test-data")
+shutil.rmtree(MIG_DATA, ignore_errors=True)
+os.makedirs(MIG_DATA)
+with open(os.path.join(MIG_DATA, "store.json"), "w", encoding="utf-8") as f:
+    json.dump({"matters": [{"id": "M-001", "client": "Old Client",
+                            "name": "Old matter",
+                            "created_at": "2026-12-01T00:00:00+00:00"}],
+               "tickets": [], "audit": [], "imports": []}, f)
+s4 = Store(MIG_DATA)
+blank = Store.matter_fields(s4.get_matter("M-001"))
+s4.update_matter_fields("M-001", {"claim_number": "CLM-OLD-1",
+                                  "peril": "hail"})
+s4 = Store(MIG_DATA)  # reload: the update must have persisted
+after = Store.matter_fields(s4.get_matter("M-001"))
+check("C20 old store.json (no fields) loads clean, defaults blank, updates persist",
+      all(v == "" for v in blank.values())
+      and after["claim_number"] == "CLM-OLD-1" and after["peril"] == "hail"
+      and s4.missing_facts(s4.get_matter("M-001"))
+      == ["phone", "date_of_loss", "claim_type", "mortgagee"],
+      f"blank on load {blank}; after update + reload {after}")
+
+s3.create_ticket(fm["id"], "email", "dana@sample.test",
+                 "Fields ticket", "Body with the facts on the file.",
+                 due_hours=48)
+s3.export_all(FIELDS_EXPORT)
+with open(os.path.join(FIELDS_EXPORT, "matters.json"), encoding="utf-8") as f:
+    exp_matters = json.load(f)
+with open(os.path.join(FIELDS_EXPORT, "tickets", "T-001.txt"),
+          encoding="utf-8") as f:
+    ftxt = f.read()
+check("C21 export carries the fields (matters.json + per-ticket fact block)",
+      exp_matters[0]["fields"]["claim_number"] == "CLM-778899"
+      and exp_matters[0]["fields"]["mortgagee"] == "First Sample Bank"
+      and "CLAIM FACTS on this file:" in ftxt
+      and "Claim number: CLM-778899" in ftxt
+      and "Peril — what caused the damage: wind" in ftxt
+      and "Missing claim facts: none" in ftxt,
+      "fields in the JSON export and spelled out in the ticket's "
+      "own readable file, gap line included")
+
 fails = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(fails)}/{len(results)} checks PASS"
       + (f" — FAILED: {fails}" if fails else ""))

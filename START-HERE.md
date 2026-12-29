@@ -20,7 +20,7 @@ it, free, forever. Your records are never held hostage. To start the
 $69 month, use the payment link at store.lemdev.com (the same 3 free
 days are on the link) — a person sets you up the same day. Questions:
 desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
-(14 checks).
+(15 checks).
 
 ## Run it
 1. You need Python 3 on the machine (Mac and most Linux have it;
@@ -31,24 +31,37 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
 5. Stop it: close the window / Ctrl-C. Your records are in
    `data/store.json` — one file you can open and read yourself.
 
-## The six screens
+## The seven screens
 - **Tickets** (home) — everything on the desk, newest first. One tap
-  takes you to any ticket.
+  takes you to any ticket. Two filters at the top: find by claim
+  number, or by peril.
 - **New Ticket** — one form per contact. Pick a starter (first call,
   damage reported, documents needed, client asking for an update) to
   pre-fill it, or just type. Pick the client's file, or type a new
-  client to start a new file.
+  client to start a new file — and fill in the claim facts you
+  already know (you can add the rest later, on the client's file).
 - **Ticket** — the whole story of one contact: what they said, the
   status buttons, your private notes (never sent) kept apart from
   replies to the client (saved here — the app does not send), and the
   timeline of everything that happened, in order. When a ticket is
   Closed it locks — nobody can quietly rewrite it.
+- **Client File** — one client's page: the claim facts as real
+  fields (insured name exactly as on the policy, date of loss,
+  peril, claim number, policy, mortgagee, deductible, and more), a
+  "Missing claim facts" list naming which core facts are still
+  blank, a form to record or fix the facts, and every ticket on the
+  file. Peril is picked from a short list only: wind, water, fire,
+  hail, lightning, other. Filling in facts on a file you already
+  have works even after the free days end — facts are your data,
+  never locked.
 - **Chase List** — what is overdue, oldest first. Work it top to bottom.
 - **Dashboard** — the whole desk on one screen: how many files, how
   many tickets, what is overdue, who is still waiting for a
-  first reply (and how long first replies take), how people reach you.
+  first reply (and how long first replies take), which files are
+  missing claim facts, how people reach you.
 - **Export** — one click downloads a zip with every record as plain
-  readable files. Your data is yours: take it and leave any time.
+  readable files, claim facts included. Your data is yours: take it
+  and leave any time.
 
 ## Honest limits (said up front)
 - Email arrives as files: save `.eml`/`.mbox` files into a folder and
@@ -63,8 +76,8 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
 
 ## Check it yourself
 ```
-python3 test_core.py   # 15 checks on the engine
-python3 cold_run.py    # 10 checks: a first-time user's exact taps
-python3 test_trial.py  # 14 checks on the free-trial rules above
-python3 test_mail.py   # 11 checks: email files become tickets
+python3 test_core.py   # 21 checks on the engine
+python3 cold_run.py    # 13 checks: a first-time user's exact taps
+python3 test_trial.py  # 15 checks on the free-trial rules above
+python3 test_mail.py   # 12 checks: email files become tickets
 ```

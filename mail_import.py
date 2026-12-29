@@ -6,12 +6,22 @@ Turns email files sitting in a LOCAL folder into tickets:
 
 Reads .eml files and .mbox files from <mail_folder> — files only,
 nothing is fetched from anywhere. Each message becomes one ticket on
-the right matter: a sender who already has a ticket here lands back
-on that same matter; a new sender starts a new matter. Every import
-is recorded in the store by Message-ID, so importing the same folder
-twice never makes a ticket twice. A file that cannot be read as mail
-is rejected politely — named in the report and in import-log.txt in
-the mail folder — and the run carries on with the next file.
+the right matter, matched two ways, in this order:
+
+1. CLAIM NUMBER — if the subject or body carries a claim number
+   that exactly matches a claim number recorded on a matter, the
+   message files onto that matter (even from a sender never seen
+   before — a carrier's first letter lands on the right file).
+2. SENDER — otherwise, a sender who already has a ticket here lands
+   back on that same matter; a new sender starts a new matter.
+
+What the matcher does NOT do: it never matches a partial claim
+number, never guesses from a person's name, and never reads
+attachments. Every import is recorded in the store by Message-ID,
+so importing the same folder twice never makes a ticket twice. A
+file that cannot be read as mail is rejected politely — named in
+the report and in import-log.txt in the mail folder — and the run
+carries on with the next file.
 
 This tool NEVER connects to a mailbox, an account, or the network.
 It reads ordinary files in one folder on this machine. That is the
@@ -110,7 +120,10 @@ def import_folder(store, mail_dir):
                 report["duplicates"].append(
                     {"file": name, "message_id": mid})
                 continue
-            matter = store.find_matter_by_email(from_addr)
+            by_claim = store.find_matter_by_claim_number_in_text(
+                subject + "\n" + body)
+            matter = by_claim or store.find_matter_by_email(from_addr)
+            via = "claim number" if by_claim else "sender"
             try:
                 if matter is None:
                     matter = store.create_matter(
@@ -133,7 +146,7 @@ def import_folder(store, mail_dir):
             store.record_import(mid, ticket["id"], name)
             report["imported"].append(
                 {"file": name, "ticket": ticket["id"],
-                 "matter": matter["id"], "message_id": mid})
+                 "matter": matter["id"], "message_id": mid, "via": via})
     return report
 
 
@@ -143,7 +156,8 @@ def write_log(mail_dir, report):
     lines = [f"--- import run {ts} ---"]
     for r in report["imported"]:
         lines.append(f"IMPORTED  {r['file']} -> {r['ticket']} "
-                     f"on {r['matter']} (message-id {r['message_id']})")
+                     f"on {r['matter']} (message-id {r['message_id']}); "
+                     f"filed by {r.get('via', 'sender')}")
     for r in report["duplicates"]:
         lines.append(f"SKIPPED   {r['file']} — already imported before "
                      f"(message-id {r['message_id']}); no second ticket made")
@@ -176,7 +190,8 @@ def main(argv):
     log_path = write_log(mail_dir, report)
     print(f"Imported:  {len(report['imported'])} new ticket(s)")
     for r in report["imported"]:
-        print(f"  {r['file']} -> {r['ticket']} on matter {r['matter']}")
+        print(f"  {r['file']} -> {r['ticket']} on matter {r['matter']} "
+              f"(filed by {r.get('via', 'sender')})")
     print(f"Skipped:   {len(report['duplicates'])} already imported before")
     print(f"Rejected:  {len(report['rejected'])} file(s) could not be used")
     if report.get("blocked"):

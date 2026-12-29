@@ -8,6 +8,7 @@ text editor: <data_dir>/store.json
 """
 import json
 import os
+import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +20,58 @@ ALLOWED = {
     "Solved": ["Closed", "Open"],   # Closed locks; Solved may reopen
     "Closed": [],
 }
+
+
+# ---- structured claim fields (PA fields slice, 2026-12-29) ----------
+# The claim facts as real fields on the matter — not free text in a
+# ticket body. Insured name is the name of record: exactly as it
+# appears on the policy. Peril is a controlled list ONLY (Bill's
+# approved list, 2026-12-23): wind / water / fire / hail / lightning /
+# other — anything else is refused in plain words, never stored.
+PERILS = ["wind", "water", "fire", "hail", "lightning", "other"]
+
+CLAIM_FIELDS = [
+    ("insured_name", "Insured name (exactly as on the policy)"),
+    ("second_insured", "Second insured / joint name"),
+    ("coinsured_email", "Co-insured email"),
+    ("phone", "Phone"),
+    ("date_of_loss", "Date of loss"),
+    ("peril", "Peril — what caused the damage"),
+    ("claim_number", "Claim number"),
+    ("claim_type", "Claim type"),
+    ("policy_number", "Policy number"),
+    ("mortgagee", "Mortgagee (the bank or lender on the policy)"),
+    ("deductible", "Deductible"),
+]
+FIELD_LABELS = dict(CLAIM_FIELDS)
+
+# The core facts the gap check watches (Bill's pre-send gap-check
+# list): a matter page and the dashboard name which of these are
+# still blank. The list never blocks anything — it is always visible.
+CORE_FACTS = ["phone", "date_of_loss", "peril", "claim_type",
+              "claim_number", "mortgagee"]
+
+
+def _clean_claim_fields(fields):
+    """Validate + normalize a dict of claim fields. Returns only the
+    keys given, cleaned. Raises ValueError in plain words for an
+    unknown field name or a peril that is not on the approved list."""
+    out = {}
+    for key, value in (fields or {}).items():
+        if key not in FIELD_LABELS:
+            raise ValueError(
+                f"Unknown claim fact '{key}'. The claim facts are: "
+                + ", ".join(k for k, _ in CLAIM_FIELDS) + ".")
+        v = str(value or "").strip()
+        if key == "peril" and v:
+            v = v.lower()
+            if v not in PERILS:
+                raise ValueError(
+                    "Peril must be one of: wind, water, fire, hail, "
+                    f"lightning, other. You gave '{value}' — pick the "
+                    "closest one on the list.")
+        out[key] = v
+    return out
 
 
 # ---- starter templates ----------------------
@@ -66,6 +119,11 @@ class Store:
                          "imports": []}
             self.save()
         self.data.setdefault("imports", [])
+        # Migration: a store.json written before the claim-fields
+        # slice has matters with no "fields" at all. They load clean —
+        # every field reads back blank until someone fills it in.
+        for m in self.data.get("matters", []):
+            m["fields"] = self.matter_fields(m)
 
     def save(self):
         tmp = self.path + ".tmp"
@@ -81,11 +139,24 @@ class Store:
         return f"{prefix}-{len(rows) + 1:03d}"
 
     # ---- matters -------------------------------------------------
-    def create_matter(self, client, name):
+    @staticmethod
+    def matter_fields(matter):
+        """The matter's claim fields as a complete dict — every known
+        field present, blank when never recorded. Old matters (saved
+        before these fields existed) read back all blank."""
+        f = {k: "" for k, _ in CLAIM_FIELDS}
+        for k, v in (matter.get("fields") or {}).items():
+            if k in f:
+                f[k] = v
+        return f
+
+    def create_matter(self, client, name, fields=None):
+        clean = _clean_claim_fields(fields)
         if self._write_gate is not None:
             self._write_gate()
         m = {"id": self._next_id("M", self.data["matters"]),
-             "client": client, "name": name, "created_at": now_iso()}
+             "client": client, "name": name, "created_at": now_iso(),
+             "fields": {**{k: "" for k, _ in CLAIM_FIELDS}, **clean}}
         self.data["matters"].append(m)
         self._audit("matter_created", None, f"{m['id']}: {client} — {name}")
         self.save()
@@ -96,6 +167,57 @@ class Store:
             if m["id"] == matter_id:
                 return m
         raise KeyError(f"no matter {matter_id}")
+
+    def update_matter_fields(self, matter_id, fields):
+        """Set claim facts on a matter that already exists. Only the
+        keys given change. This is data about an existing file, NOT
+        the creation of anything — so the free-trial gate never
+        applies here: filling in a file's facts after day 3 works."""
+        m = self.get_matter(matter_id)
+        clean = _clean_claim_fields(fields)
+        cur = self.matter_fields(m)
+        cur.update(clean)
+        m["fields"] = cur
+        named = [FIELD_LABELS[k] for k, v in clean.items() if v]
+        self._audit("matter_facts", None,
+                    f"{m['id']}: claim facts recorded — "
+                    + (", ".join(named) if named else "cleared"))
+        self.save()
+        return m
+
+    def missing_facts(self, matter):
+        """Core claim facts still blank on this matter, in the
+        gap-check order. The pre-send rule, on screen: never
+        blocking, always visible."""
+        f = self.matter_fields(matter)
+        return [k for k in CORE_FACTS if not f[k]]
+
+    def find_matter_by_claim_number(self, number):
+        """The matter whose recorded claim number is exactly this
+        number (case-insensitive), or None."""
+        want = (number or "").strip().lower()
+        if not want:
+            return None
+        for m in self.data["matters"]:
+            have = self.matter_fields(m)["claim_number"].strip().lower()
+            if have and have == want:
+                return m
+        return None
+
+    def find_matter_by_claim_number_in_text(self, text):
+        """The first matter whose recorded claim number appears in
+        the text as a whole token, or None. Matches the exact number
+        only — a partial number or a different number never matches,
+        and names are never guessed at."""
+        if not text:
+            return None
+        for m in self.data["matters"]:
+            num = self.matter_fields(m)["claim_number"].strip()
+            if num and re.search(
+                    r"(?<![A-Za-z0-9])" + re.escape(num) + r"(?![A-Za-z0-9])",
+                    text, re.IGNORECASE):
+                return m
+        return None
 
     # ---- mail import ------------------------
     def find_matter_by_email(self, addr):
@@ -267,10 +389,19 @@ class Store:
             files.append(p)
         for t in self.data["tickets"]:
             m = self.get_matter(t["matter_id"])
+            mf = self.matter_fields(m)
+            facts = ["", "CLAIM FACTS on this file:"] + [
+                f"{label}: {mf[k] or '(not recorded)'}"
+                for k, label in CLAIM_FIELDS]
+            miss = self.missing_facts(m)
+            facts.append("Missing claim facts: "
+                         + (", ".join(FIELD_LABELS[k] for k in miss)
+                            if miss else "none — all core facts recorded"))
             lines = [f"Ticket {t['id']} — {t['subject']}",
                      f"Matter {m['id']}: {m['client']} — {m['name']}",
                      f"Channel: {t['channel']}  From: {t['from']}  Status: {t['status']}",
-                     f"Created: {t['created_at']}  Due: {t['due_at']}", "", "BODY:", t["body"], "", "TIMELINE:"]
+                     f"Created: {t['created_at']}  Due: {t['due_at']}"] \
+                + facts + ["", "BODY:", t["body"], "", "TIMELINE:"]
             for e in t["timeline"]:
                 tag = {"internal": "INTERNAL NOTE", "public": "PUBLIC REPLY",
                        "system": "SYSTEM"}[e["visibility"]]

@@ -102,6 +102,63 @@ try:
           and "1 WAITING FOR A FIRST REPLY" in dash,
           "ticket shows its own first-reply clock; dashboard counts "
           "the one unanswered open ticket")
+    # --- Claim fields on the screens (PA fields slice, 2026-12-29) ------
+    st, _, url = post("/new", {"new_client": "Fields Client",
+                               "new_name": "Wind claim — fields",
+                               "channel": "phone",
+                               "contact_from": "fields@example.test",
+                               "subject": "Fields walk ticket",
+                               "body": "Created with claim facts.",
+                               "due_hours": "48",
+                               "f_insured_name": "Fields, Fran (DEMO)",
+                               "f_phone": "555-0123",
+                               "f_claim_number": "CLM-200",
+                               "f_peril": "wind"})
+    st, mpage = get("/matter/M-002")
+    check("R11 new file carries its claim facts; gap list names the rest",
+          url.endswith("/ticket/T-002")
+          and "Claim number:</b> CLM-200" in mpage
+          and "Peril — what caused the damage:</b> wind" in mpage
+          and "Missing claim facts:</b> Date of loss, Claim type, "
+              "Mortgagee" in mpage
+          and "Missing claim facts:</b> Phone" not in mpage,
+          "client-file page shows the recorded facts; the gap line "
+          "names Date of loss / Claim type / Mortgagee and not Phone "
+          "(already recorded)")
+    st, _, url = post("/matter/M-002/facts",
+                      {"f_insured_name": "Fields, Fran (DEMO)",
+                       "f_second_insured": "", "f_coinsured_email": "",
+                       "f_phone": "555-0123",
+                       "f_date_of_loss": "2026-12-20", "f_peril": "wind",
+                       "f_claim_number": "CLM-200",
+                       "f_claim_type": "Roof / wind",
+                       "f_policy_number": "",
+                       "f_mortgagee": "First Sample Bank",
+                       "f_deductible": ""})
+    st, mpage = get("/matter/M-002")
+    st_bad, bad_page, _ = post("/matter/M-002/facts",
+                               {"f_peril": "tornado"})
+    check("R12 facts form fills the gaps; a bad peril refused in plain words",
+          url.endswith("/matter/M-002")
+          and "All core claim facts are on this file." in mpage
+          and "Dec 20, 2026" in mpage
+          and st_bad == 400 and "Peril must be one of" in bad_page,
+          "after the save, the gap line is gone and the date of loss "
+          "reads 'Dec 20, 2026'; peril 'tornado' refused HTTP 400 "
+          "with the approved list spelled out")
+    st, f_home = get("/?claim=CLM-200")
+    st, n_home = get("/?claim=NOPE-999")
+    st, w_home = get("/?peril=water")
+    st, wind_home = get("/?peril=wind")
+    check("R13 home filters by claim number and by peril",
+          "Fields walk ticket" in f_home
+          and "Cold run first ticket" not in f_home
+          and "No tickets match that filter." in n_home
+          and "No tickets match that filter." in w_home
+          and "Fields walk ticket" in wind_home,
+          "claim filter shows only the CLM-200 ticket; an unknown "
+          "number and the wrong peril show the plain no-match card; "
+          "peril=wind finds the ticket again")
     with urllib.request.urlopen(BASE + "/export", timeout=10) as r:
         zbytes = r.read()
         cd = r.headers.get("Content-Disposition", "")

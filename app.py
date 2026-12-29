@@ -17,7 +17,8 @@ except Exception:  # pragma: no cover - very old Python
     LOCAL_TZ = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from intake_core import Store, ALLOWED, TEMPLATES
+from intake_core import (Store, ALLOWED, TEMPLATES, CLAIM_FIELDS,
+                         FIELD_LABELS, PERILS)
 from trial import status as trial_status, enforce as trial_enforce, TrialBlocked
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8790
@@ -94,6 +95,65 @@ def fmt_dt(iso):
         return iso
 
 
+def fmt_date(iso):
+    """'2026-12-19' -> 'Dec 19, 2026' (a plain calendar date)."""
+    try:
+        return datetime.fromisoformat(iso).strftime("%b %d, %Y").replace(" 0", " ")
+    except Exception:
+        return iso
+
+
+def fact_value(key, value):
+    if not value:
+        return "<i>not recorded yet</i>"
+    if key == "date_of_loss":
+        return html.escape(fmt_date(value))
+    return html.escape(value)
+
+
+def fact_block(m):
+    """The claim facts on one client's file, as a clean block —
+    plus the gap list naming the core facts still missing."""
+    mf = Store.matter_fields(m)
+    rows = "".join(
+        f"<b>{html.escape(label)}:</b> {fact_value(k, mf[k])}<br>"
+        for k, label in CLAIM_FIELDS)
+    miss = store.missing_facts(m)
+    if miss:
+        gap = ("<p><b>Missing claim facts:</b> "
+               + ", ".join(html.escape(FIELD_LABELS[k]) for k in miss)
+               + " — fill them in below as they come in.</p>")
+    else:
+        gap = "<p><b>All core claim facts are on this file.</b></p>"
+    return f"<div class='card'><h2>Claim facts</h2>{rows}{gap}</div>"
+
+
+def field_inputs(values):
+    """One labelled input per claim fact, pre-filled from values.
+    Peril is a pick-list — the approved list only."""
+    out = ""
+    for k, label in CLAIM_FIELDS:
+        v = html.escape(values.get(k, ""), quote=True)
+        if k == "peril":
+            opts = "<option value=''>— not recorded —</option>" + "".join(
+                f"<option{' selected' if p == values.get(k) else ''}>{p}</option>"
+                for p in PERILS)
+            out += f"<label>{html.escape(label)}</label><select name='f_{k}'>{opts}</select>"
+        elif k == "date_of_loss":
+            out += (f"<label>{html.escape(label)}</label>"
+                    f"<input type='date' name='f_{k}' value='{v}'>")
+        elif k == "coinsured_email":
+            out += (f"<label>{html.escape(label)}</label>"
+                    f"<input type='email' name='f_{k}' value='{v}'>")
+        elif k == "phone":
+            out += (f"<label>{html.escape(label)}</label>"
+                    f"<input type='tel' name='f_{k}' value='{v}'>")
+        else:
+            out += (f"<label>{html.escape(label)}</label>"
+                    f"<input name='f_{k}' value='{v}'>")
+    return out
+
+
 def page(title, body):
     ts = trial_status(DATA)
     banner = (f"<div class='trial{' over' if not ts['active'] else ''}'>"
@@ -113,11 +173,17 @@ def page(title, body):
             f"</div></body></html>")
 
 
-def home():
+def home(claim="", peril=""):
     chase = store.chase_list()
+    filtering = bool(claim or peril)
     rows = ""
     for t in reversed(store.data["tickets"]):
         m = store.get_matter(t["matter_id"])
+        mf = Store.matter_fields(m)
+        if claim and claim.lower() not in mf["claim_number"].lower():
+            continue
+        if peril and mf["peril"] != peril:
+            continue
         od = " <span class='badge'>OVERDUE</span>" if t in chase else ""
         rows += (f"<div class='card'><a href='/ticket/{t['id']}'>"
                  f"<b>{t['id']} — {html.escape(t['subject'])}</b></a>{od}<br>"
@@ -125,9 +191,22 @@ def home():
                  f"<span class='pill {t['status']}'>{t['status']}</span> · "
                  f"Due {fmt_dt(t['due_at'])}</div>")
     if not rows:
-        rows = ("<div class='card'><b>No tickets yet.</b><br>When someone "
-                "contacts you, tap <b>New Ticket</b> and it lands here — on "
-                "that client's file, with a due time so nothing gets lost.</div>")
+        if filtering:
+            rows = ("<div class='card'><b>No tickets match that filter.</b><br>"
+                    "<a href='/'>Show everything</a></div>")
+        else:
+            rows = ("<div class='card'><b>No tickets yet.</b><br>When someone "
+                    "contacts you, tap <b>New Ticket</b> and it lands here — on "
+                    "that client's file, with a due time so nothing gets lost.</div>")
+    peril_opts = "<option value=''>Any peril</option>" + "".join(
+        f"<option{' selected' if p == peril else ''}>{p}</option>"
+        for p in PERILS)
+    filter_form = f"""
+<form method='get' action='/'>
+<label>Find by claim number</label>
+<input name='claim' value="{html.escape(claim, quote=True)}">
+<label>Find by peril</label><select name='peril'>{peril_opts}</select>
+<button type='submit'>Filter the list</button></form>"""
     if trial_status(DATA)["active"]:
         new_btn = "<a class='btn' href='/new'>New Ticket</a>"
     else:
@@ -138,6 +217,7 @@ def home():
     return page("Tickets", f"""
 <h1>LemIntake — Tickets</h1>
 <p class='sub'>Every contact becomes one ticket, on the right client's file.</p>
+{filter_form}
 {new_btn}
 <a class='btn light' href='/dashboard'>Dashboard (the whole desk)</a>
 <a class='btn light' href='/chase'>Chase List ({len(chase)} overdue)</a>
@@ -168,6 +248,10 @@ or just type.</p>
 <p class='hint'>Pick the client's file above — or start a new one:</p>
 <label>New file — client name</label><input name='new_client'>
 <label>New file — what it is about</label><input name='new_name'>
+<p class='hint'>Claim facts for the new file — fill in what you know
+now. Anything left blank is named on the client's file page as still
+missing, and you can add it there any time:</p>
+{field_inputs({})}
 <label>How they reached us</label><select name='channel'>{chans}</select>
 <label>Who contacted us</label><input name='contact_from' required>
 <label>Subject</label><input name='subject' required
@@ -226,7 +310,7 @@ def ticket_page(tid):
                    "a closed ticket cannot be changed or quietly rewritten.</div>")
     return page(tid, f"""
 <h1>{t['id']} — {html.escape(t['subject'])}</h1>
-<div class='card'><b>Client file:</b> {m['id']} — {html.escape(m['client'])} · {html.escape(m['name'])}<br>
+<div class='card'><b>Client file:</b> <a href='/matter/{m['id']}'>{m['id']} — {html.escape(m['client'])} · {html.escape(m['name'])}</a><br>
 <b>Status:</b> <span class='pill {t['status']}'>{t['status']}</span>{od} ·
 <b>How:</b> {CHANNEL_WORDS.get(t['channel'], html.escape(t['channel']))}<br>
 <b>From:</b> {html.escape(t['from'])} · <b>Due:</b> {fmt_dt(t['due_at'])}<br>
@@ -242,6 +326,28 @@ def ticket_page(tid):
 <button type='submit'>Add Entry</button></form>
 <h2>Timeline — everything that happened, in order</h2>
 {events}
+<a class='btn light' href='/'>Back to Tickets</a>""")
+
+
+def matter_page(mid):
+    m = store.get_matter(mid)
+    mf = Store.matter_fields(m)
+    tickets = "".join(
+        f"<div class='card'><a href='/ticket/{t['id']}'><b>{t['id']} — "
+        f"{html.escape(t['subject'])}</b></a> · "
+        f"<span class='pill {t['status']}'>{t['status']}</span></div>"
+        for t in reversed(store.data["tickets"])
+        if t["matter_id"] == mid)
+    return page(f"Client file {mid}", f"""
+<h1>{mid} — {html.escape(m['client'])}</h1>
+<p class='sub'>{html.escape(m['name'])}</p>
+{fact_block(m)}
+<h2>Record or fix the claim facts</h2>
+<form method='post' action='/matter/{mid}/facts'>
+{field_inputs(mf)}
+<button type='submit'>Save the claim facts</button></form>
+<h2>Tickets on this file</h2>
+{tickets or "<div class='card'>No tickets on this file yet.</div>"}
 <a class='btn light' href='/'>Back to Tickets</a>""")
 
 
@@ -266,6 +372,19 @@ def dashboard_page():
                    f"<a class='btn' href='/chase'>Open the Chase List</a>")
     else:
         overdue = "<p>Nothing overdue. You're caught up.</p>"
+    gap_rows = ""
+    for m in store.data["matters"]:
+        miss = store.missing_facts(m)
+        if miss:
+            gap_rows += (
+                f"<div class='card'><a href='/matter/{m['id']}'>"
+                f"<b>{m['id']} — {html.escape(m['client'])}</b></a><br>"
+                f"Missing claim facts: "
+                f"{', '.join(html.escape(FIELD_LABELS[k]) for k in miss)}</div>")
+    if store.data["matters"] and not gap_rows:
+        gap_rows = ("<div class='card'>Every client's file has its core "
+                    "claim facts. Good.</div>")
+    gaps = f"<h2>Missing claim facts</h2>{gap_rows}" if store.data["matters"] else ""
     status_rows = "".join(
         f"<div class='card'><span class='pill {k}'></span> <b>{k}:</b> {v}</div>"
         for k, v in s["by_status"].items())
@@ -280,6 +399,7 @@ def dashboard_page():
 {overdue}
 <h2>Waiting for a first reply</h2>
 {awaiting}
+{gaps}
 <h2>Tickets by status</h2>
 {status_rows}
 <h2>Tickets by how people reach you</h2>
@@ -319,7 +439,11 @@ class H(BaseHTTPRequestHandler):
         p = u.path
         try:
             if p == "/":
-                self._send(home())
+                q = parse_qs(u.query)
+                self._send(home(claim=q.get("claim", [""])[0],
+                                peril=q.get("peril", [""])[0]))
+            elif p.startswith("/matter/"):
+                self._send(matter_page(p.split("/")[2]))
             elif p == "/new":
                 if not trial_status(DATA)["active"]:
                     self._send(page("Trial ended", """
@@ -369,12 +493,23 @@ still opens, and the full export below always works.</div>
             if p == "/new":
                 mid = form.get("matter_id", "")
                 if form.get("new_client"):
+                    fields = {k: form.get(f"f_{k}", "")
+                              for k in FIELD_LABELS}
                     mid = store.create_matter(form["new_client"],
-                                              form.get("new_name", ""))["id"]
+                                              form.get("new_name", ""),
+                                              fields=fields)["id"]
                 t = store.create_ticket(mid, form["channel"], form["contact_from"],
                                         form["subject"], form.get("body", ""),
                                         float(form.get("due_hours", 48)))
                 self._send("", code=303, extra={"Location": f"/ticket/{t['id']}"})
+            elif p.startswith("/matter/") and p.endswith("/facts"):
+                # Filling in an existing file's facts is never gated:
+                # facts are data, not a new matter or ticket.
+                mid = p.split("/")[2]
+                fields = {k: form.get(f"f_{k}", "") for k in FIELD_LABELS
+                          if f"f_{k}" in form}
+                store.update_matter_fields(mid, fields)
+                self._send("", code=303, extra={"Location": f"/matter/{mid}"})
             elif p.startswith("/ticket/") and p.endswith("/status"):
                 tid = p.split("/")[2]
                 store.set_status(tid, form["status"])

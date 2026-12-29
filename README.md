@@ -75,9 +75,19 @@ firm's daily volume; not built for thousands of edits a day
   waiting — the list where new business quietly dies, in the open.
 - **Email files become tickets:** save `.eml` or `.mbox` files into a
   folder, run one command, and each message files itself on the right
-  client's matter — a known sender lands back on their existing file,
-  a new sender starts one, and importing the same mail twice never
-  makes a ticket twice.
+  client's matter — a message carrying a claim number recorded on a
+  file lands on that file (even from a sender never seen before),
+  a known sender lands back on their existing file, a new sender
+  starts one, and importing the same mail twice never makes a
+  ticket twice.
+- **The claim facts live on the file, as fields:** insured name
+  (exactly as on the policy), second insured, co-insured email,
+  phone, date of loss, peril, claim number, claim type, policy
+  number, mortgagee, deductible. Peril is picked from a short list
+  only — wind, water, fire, hail, lightning, other. Every file page
+  names the core facts still missing, the dashboard lists them for
+  the whole desk, and the ticket list filters by claim number and
+  by peril. The full export carries the fields.
 
 ## Run it
 
@@ -117,11 +127,13 @@ open and read yourself. Full one-page guide: [START-HERE.md](START-HERE.md).
 Every claim above is tested by scripts in this folder:
 
 ```
-python3 test_core.py    # 15 checks: the engine, end to end
-python3 cold_run.py     # 10 checks: a first-time user's exact taps
-python3 test_trial.py   # 14 checks: the trial rules, incl. day 4
-python3 test_mail.py    # 11 checks: email files -> tickets, incl.
-                        # no duplicates and the day-4 gate
+python3 test_core.py    # 21 checks: the engine, end to end,
+                        # incl. the structured claim fields
+python3 cold_run.py     # 13 checks: a first-time user's exact taps
+python3 test_trial.py   # 15 checks: the trial rules, incl. day 4
+python3 test_mail.py    # 12 checks: email files -> tickets, incl.
+                        # no duplicates, claim-number filing,
+                        # and the day-4 gate
 python3 load_test.py    # the scale numbers, measured on your machine
 ```
 

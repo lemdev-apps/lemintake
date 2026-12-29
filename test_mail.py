@@ -167,6 +167,37 @@ try:
 finally:
     proc.terminate()
 
+# --- Claim-number filing (PA fields slice, 2026-12-29) -------------------
+# Dana's file gets a claim number. A carrier letter from a sender
+# never seen before, carrying that exact number, must land on Dana's
+# file — and a partial number must NOT match (it files by sender).
+s.update_matter_fields("M-001", {"claim_number": "CLM-778899",
+                                 "peril": "wind"})
+INBOX2 = os.path.join(ROOT, "inbox2")
+os.makedirs(INBOX2)
+with open(os.path.join(INBOX2, "01-carrier-letter.eml"), "w") as f:
+    f.write(eml("Adjuster Desk <desk@carrier.test>",
+                "DEMO: your claim CLM-778899 — first letter",
+                "<demo-10@mail.test>",
+                "DEMO synthetic mail. We are writing about claim "
+                "CLM-778899. Please send the documents."))
+with open(os.path.join(INBOX2, "02-partial-number.eml"), "w") as f:
+    f.write(eml("stranger@elsewhere.test",
+                "DEMO: about CLM-7788 (a shorter, different number)",
+                "<demo-11@mail.test>",
+                "DEMO synthetic mail. This mentions CLM-7788 only."))
+matters_before = len(s.data["matters"])
+rep5 = import_folder(s, INBOX2)
+imp5 = {r["file"]: r for r in rep5["imported"]}
+check("M12 mail files by claim number — exact match only, never partial",
+      imp5.get("01-carrier-letter.eml", {}).get("matter") == "M-001"
+      and imp5.get("01-carrier-letter.eml", {}).get("via") == "claim number"
+      and imp5.get("02-partial-number.eml", {}).get("via") == "sender"
+      and len(s.data["matters"]) == matters_before + 1,
+      f"carrier letter -> {imp5.get('01-carrier-letter.eml')}; "
+      f"partial-number mail -> {imp5.get('02-partial-number.eml')} "
+      f"(new matter by sender, as an unmatched mail should)")
+
 fails = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(fails)}/{len(results)} mail-import checks PASS"
       + (f" — FAILED: {fails}" if fails else ""))
