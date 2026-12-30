@@ -74,6 +74,13 @@ try:
                                "body": "First contact, cold.", "due_hours": "48"})
     check("R4 one form creates matter + ticket and lands ON the ticket",
           url.endswith("/ticket/T-001"), f"landed at {url}")
+    st, home2 = get("/")
+    check("R14 first-run 'Start here' card: on the cold home, gone after the first ticket",
+          "Start here — your first three steps" in home
+          and "Work the Chase List" in home
+          and "Start here — your first three steps" not in home2,
+          "the empty store opens with the 3-step card; once the "
+          "first ticket exists the card steps aside")
     st, tpage = get("/ticket/T-001")
     check("R5 ticket screen shows the actual contact, read back",
           "Cold run first ticket" in tpage and "Cold Client" in tpage

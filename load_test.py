@@ -62,4 +62,23 @@ print(f"Chase list at 10,000 tickets: {chase_ms:.1f} ms "
 print(f"Projected one-by-one create cost at the 1,000-ticket rate: "
       f"~{save10k:.0f} ms per save at 10k — creating ticket #10,000 "
       f"through the app costs about one save, not the whole file's age.")
+
+# Phase 3: the same 1,000 creates, batched — the way mail import
+# runs since 2026-12-29 (one file write for the whole bulk job).
+BDATA = os.path.join(HERE, "load-data-batch")
+shutil.rmtree(BDATA, ignore_errors=True)
+sb = Store(BDATA)
+mb = sb.create_matter("Load Test Client", "Batch check — synthetic")
+t0 = time.time()
+with sb.batch():
+    for i in range(1000):
+        sb.create_ticket(mb["id"], "email", f"load{i}@example.test",
+                         f"Load ticket {i + 1}", "Synthetic load body.",
+                         due_hours=48)
+tbatch = time.time() - t0
+print(f"CREATE 1,000 tickets BATCHED (one write at the end): "
+      f"{tbatch:.2f} s total — vs {t1000:.2f} s one by one above. "
+      f"Same records; the only change is the number of file writes "
+      f"(1 instead of 1,000+).")
+shutil.rmtree(BDATA, ignore_errors=True)
 shutil.rmtree(DATA, ignore_errors=True)

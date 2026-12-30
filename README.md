@@ -50,7 +50,8 @@ first: desk@lemdev.com.
 
 **The honest limits, before money:** contacts are typed in, or
 arrive as email files saved into one folder (it does not log into
-your mailbox, and email attachments aren't filed yet). No user
+your mailbox — but every file attached to an email IS filed on
+its ticket, byte for byte). No user
 accounts or passwords yet. No installer — it runs where Python 3
 already lives, and we stand it up with you. Comfortable for a small
 firm's daily volume; not built for thousands of edits a day
@@ -79,7 +80,10 @@ firm's daily volume; not built for thousands of edits a day
   file lands on that file (even from a sender never seen before),
   a known sender lands back on their existing file, a new sender
   starts one, and importing the same mail twice never makes a
-  ticket twice.
+  ticket twice. **Files attached to an email are filed on the
+  ticket too** — the carrier's letter, the damage photos — saved
+  byte for byte, listed on the ticket's page with a download link,
+  and carried in the full export.
 - **The claim facts live on the file, as fields:** insured name
   (exactly as on the policy), second insured, co-insured email,
   phone, date of loss, peril, claim number, claim type, policy
@@ -95,6 +99,15 @@ You need Python 3 (Mac and most Linux machines already have it;
 Windows: python.org). Nothing else to install — LemIntake uses only
 Python's standard library.
 
+**One step:** double-click **Start-LemIntake.command** (Mac) or
+**Start-LemIntake.bat** (Windows), or run `bash start-lemintake.sh`
+(Linux) — the app starts and your browser opens on it. The first
+screen you meet is a short "Start here" card: three steps, then
+you're working. (Mac note: if the Mac warns the file is from an
+unidentified developer, right-click it and choose Open, once.)
+
+Or by hand:
+
 ```
 python3 app.py
 ```
@@ -107,14 +120,19 @@ open and read yourself. Full one-page guide: [START-HERE.md](START-HERE.md).
 
 - **Email arrives as files, not by itself.** LemIntake does not log
   into any mailbox. You (or whoever runs it for you) save email files
-  into a folder and run `python3 mail_import.py <folder>`; attachments
-  are not filed yet — the message text is.
+  into a folder and run `python3 mail_import.py <folder>`; the
+  message text becomes the ticket, and its attachments are filed on
+  the ticket — the files themselves, byte for byte.
 - **No passwords or user accounts yet.** Run it on a machine and a
   network you control.
 - **One data file.** Measured, not guessed (`python3 load_test.py`):
-  at 10,000 tickets the file is about 5.7 MB and reads are fast, but
-  each save rewrites the file — comfortable for a small firm's daily
-  volume, not built for thousands of edits a day.
+  at 10,000 tickets the file is about 5.9 MB and reads are fast, but
+  each single save rewrites the file — comfortable for a small
+  firm's daily volume, not built for thousands of edits a day. Bulk
+  work doesn't pay that per record: a mail import writes once at
+  the end of the run (measured 2026-12-29: 1,000 records batched
+  took under a second, against 24–33 seconds one by one, on the
+  machine at hand — `load_test.py` prints your machine's numbers).
 - **No installer yet.** It runs where Python 3 already lives.
 - **It is not a claims platform, a CRM, or an AI receptionist.** It
   does the intake-and-proof job, on your machine, for one flat price.
@@ -127,12 +145,15 @@ open and read yourself. Full one-page guide: [START-HERE.md](START-HERE.md).
 Every claim above is tested by scripts in this folder:
 
 ```
-python3 test_core.py    # 21 checks: the engine, end to end,
+python3 test_core.py    # 23 checks: the engine, end to end,
                         # incl. the structured claim fields
-python3 cold_run.py     # 13 checks: a first-time user's exact taps
+                        # and batched saves
+python3 cold_run.py     # 14 checks: a first-time user's exact taps,
+                        # incl. the first-run Start-here card
 python3 test_trial.py   # 15 checks: the trial rules, incl. day 4
-python3 test_mail.py    # 12 checks: email files -> tickets, incl.
+python3 test_mail.py    # 15 checks: email files -> tickets, incl.
                         # no duplicates, claim-number filing,
+                        # attachments filed byte for byte,
                         # and the day-4 gate
 python3 load_test.py    # the scale numbers, measured on your machine
 ```

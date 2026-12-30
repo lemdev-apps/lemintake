@@ -198,6 +198,117 @@ check("M12 mail files by claim number — exact match only, never partial",
       f"partial-number mail -> {imp5.get('02-partial-number.eml')} "
       f"(new matter by sender, as an unmatched mail should)")
 
+# --- Attachments are filed (mail-attachments slice, 2026-12-29) ----------
+# A carrier letter arrives with two files attached: a letter (.txt)
+# and damage-photo bytes (.jpg). Both must land on the ticket, byte
+# for byte, show on the ticket's screen, download back exact, and
+# ride along in the export.
+from email.message import EmailMessage
+INBOX3 = os.path.join(ROOT, "inbox3")
+os.makedirs(INBOX3)
+LETTER = b"DEMO carrier letter bytes - the letter itself, as a file.\n"
+PHOTO = bytes(range(256)) * 4  # 1,024 stand-in bytes for a photo
+msg = EmailMessage()
+msg["From"] = "Adjuster Desk <desk@carrier.test>"
+msg["To"] = "intake@firm.test"
+msg["Subject"] = "DEMO: claim CLM-778899 — letter and photos attached"
+msg["Message-ID"] = "<demo-20@mail.test>"
+msg.set_content("DEMO synthetic mail. The letter and the damage "
+                "photos are attached to this email.")
+msg.add_attachment(LETTER, maintype="text", subtype="plain",
+                   filename="carrier-letter.txt")
+msg.add_attachment(PHOTO, maintype="image", subtype="jpeg",
+                   filename="damage-photo.jpg")
+with open(os.path.join(INBOX3, "01-with-attachments.eml"), "wb") as f:
+    f.write(msg.as_bytes())
+rep6 = import_folder(s, INBOX3)
+write_log(INBOX3, rep6)
+imp6 = rep6["imported"][0] if rep6["imported"] else {}
+atid = imp6.get("ticket", "")
+at = s.get_ticket(atid) if atid else {"attachments": []}
+atts = at.get("attachments") or []
+on_disk = []
+for a in atts:
+    p = os.path.join(DATA, a["file"])
+    on_disk.append(open(p, "rb").read() if os.path.exists(p) else None)
+check("M13 attachments are filed on the ticket, byte for byte",
+      imp6.get("via") == "claim number"
+      and imp6.get("attachments") == ["carrier-letter.txt",
+                                      "damage-photo.jpg"]
+      and [a["name"] for a in atts] == ["carrier-letter.txt",
+                                        "damage-photo.jpg"]
+      and [a["size"] for a in atts] == [len(LETTER), len(PHOTO)]
+      and on_disk == [LETTER, PHOTO],
+      f"imported {imp6.get('attachments')}; ticket records "
+      f"{[(a['name'], a['size']) for a in atts]}; bytes on disk "
+      f"match the sent bytes exactly")
+
+# Live screens + download + export, on the same imported ticket:
+ATT_EXPORT = os.path.join(ROOT, "att-export")
+shutil.rmtree(ATT_EXPORT, ignore_errors=True)
+proc = subprocess.Popen([sys.executable, os.path.join(HERE, "app.py"),
+                         PORT, DATA],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    tpage = ""
+    for _ in range(50):
+        try:
+            with urllib.request.urlopen(BASE + f"/ticket/{atid}",
+                                        timeout=10) as r:
+                tpage = r.read().decode()
+            break
+        except Exception:
+            time.sleep(0.2)
+    with urllib.request.urlopen(BASE + f"/files/{atid}/damage-photo.jpg",
+                                timeout=10) as r:
+        dl = r.read()
+    _, counts6 = s.export_all(ATT_EXPORT)
+    import zipfile as _zf
+    with _zf.ZipFile(os.path.join(ATT_EXPORT, "intake-export.zip")) as z:
+        znames = z.namelist()
+        zbytes = z.read(f"attachments/{atid}/carrier-letter.txt")
+    with open(os.path.join(ATT_EXPORT, "tickets", f"{atid}.txt"),
+              encoding="utf-8") as f:
+        att_txt = f.read()
+    check("M14 attachments show on the ticket page, download exact, ride in the export",
+          "Attachments filed with this ticket:" in tpage
+          and "carrier-letter.txt" in tpage and "damage-photo.jpg" in tpage
+          and dl == PHOTO
+          and f"attachments/{atid}/damage-photo.jpg" in znames
+          and zbytes == LETTER
+          and "ATTACHMENTS FILED WITH THIS TICKET:" in att_txt
+          and counts6["files"] >= 3,
+          f"page names both files; download returned the exact "
+          f"{len(dl)} photo bytes; export zip holds the attachment "
+          f"files with exact bytes; ticket file lists them")
+finally:
+    proc.terminate()
+
+# --- Bulk import under one batched write (write-speed slice, 2026-12-29) -
+# 25 messages in one folder. The import runs as ONE store batch —
+# the proof that matters is not the clock (load_test.py prints it)
+# but that the single end-of-run write lost nothing: a fresh load
+# from disk must hold every ticket and every import record.
+INBOX4 = os.path.join(ROOT, "inbox4")
+os.makedirs(INBOX4)
+for i in range(25):
+    with open(os.path.join(INBOX4, f"bulk-{i + 1:02d}.eml"), "w") as f:
+        f.write(eml(f"bulk{i + 1}@bulk.test",
+                    f"DEMO: bulk message {i + 1}",
+                    f"<bulk-{i + 1}@mail.test>",
+                    f"DEMO synthetic bulk mail number {i + 1}."))
+tickets_before = len(s.data["tickets"])
+rep7 = import_folder(s, INBOX4)
+s = Store(DATA)  # reload from disk — what survived the one write?
+check("M15 bulk import (25 messages, one batched write) loses nothing",
+      len(rep7["imported"]) == 25
+      and len(s.data["tickets"]) == tickets_before + 25
+      and sum(1 for r in s.data["imports"]
+              if r["message_id"].startswith("<bulk-")) == 25,
+      f"imported {len(rep7['imported'])}; after a fresh load the "
+      f"store holds {len(s.data['tickets'])} tickets and all 25 "
+      f"bulk import records")
+
 fails = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(fails)}/{len(results)} mail-import checks PASS"
       + (f" — FAILED: {fails}" if fails else ""))

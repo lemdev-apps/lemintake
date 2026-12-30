@@ -10,6 +10,7 @@ import json
 import os
 import re
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 STATUSES = ["New", "Open", "Pending", "Solved", "Closed"]
@@ -109,6 +110,8 @@ class Store:
         # or exporting — a firm's records are never held hostage.
         self._write_gate = write_gate
         self.data_dir = data_dir
+        self._batch_depth = 0
+        self._batch_dirty = False
         os.makedirs(data_dir, exist_ok=True)
         self.path = os.path.join(data_dir, "store.json")
         if os.path.exists(self.path):
@@ -126,10 +129,40 @@ class Store:
             m["fields"] = self.matter_fields(m)
 
     def save(self):
+        # Inside a batch, a save just marks the store dirty — the
+        # one real write happens when the batch ends (see batch()).
+        if self._batch_depth > 0:
+            self._batch_dirty = True
+            return
+        self._write()
+
+    def _write(self):
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=2, ensure_ascii=False)
         os.replace(tmp, self.path)
+
+    @contextmanager
+    def batch(self):
+        """Do many changes, write the file ONCE at the end.
+
+        Every single change in this app rewrites the whole
+        store.json — right for one tap on a screen, wasteful for a
+        bulk job: importing 50 emails one save at a time pays the
+        full file cost 50+ times. Inside `with store.batch():`,
+        changes pile up in memory and land in one write when the
+        block ends. If the block raises (say the free-trial gate
+        stops a bulk import halfway), the changes already made are
+        still written before the error travels on — work that
+        happened is never silently dropped."""
+        self._batch_depth += 1
+        try:
+            yield self
+        finally:
+            self._batch_depth -= 1
+            if self._batch_depth == 0 and self._batch_dirty:
+                self._batch_dirty = False
+                self._write()
 
     def _audit(self, kind, ticket_id, text):
         self.data["audit"].append(
@@ -258,7 +291,7 @@ class Store:
              "from": contact_from, "subject": subject, "body": body,
              "status": "New", "created_at": created.isoformat(timespec="seconds"),
              "due_at": (created + timedelta(hours=due_hours)).isoformat(timespec="seconds"),
-             "timeline": []}
+             "timeline": [], "attachments": []}
         t["timeline"].append({"ts": t["created_at"], "kind": "created",
                               "visibility": "system",
                               "text": f"Intake via {channel} from {contact_from}: {subject}"})
@@ -301,6 +334,23 @@ class Store:
                     f"{visibility} entry by {actor}: {text[:60]}")
         self.save()
         return e
+
+    # ---- attachments (mail-attachments slice, 2026-12-29) ----------
+    def record_attachment(self, ticket_id, name, rel_path, size,
+                          content_type):
+        """File one attachment on a ticket. The bytes live in an
+        ordinary folder under the data dir (attachments/<ticket>/);
+        the ticket records the original name, where the file sits
+        (path relative to the data dir), its size and its type."""
+        t = self.get_ticket(ticket_id)
+        t.setdefault("attachments", []).append(
+            {"name": name, "file": rel_path, "size": size,
+             "content_type": content_type})
+        self._audit("attachment", ticket_id,
+                    f"attachment filed on {ticket_id}: {name} "
+                    f"({size} bytes)")
+        self.save()
+        return t
 
     # ---- chase list ----------------------------------------------
     def chase_list(self, at=None):
@@ -397,11 +447,18 @@ class Store:
             facts.append("Missing claim facts: "
                          + (", ".join(FIELD_LABELS[k] for k in miss)
                             if miss else "none — all core facts recorded"))
+            atts = t.get("attachments") or []
+            att_lines = []
+            if atts:
+                att_lines = ["", "ATTACHMENTS FILED WITH THIS TICKET:"] + [
+                    f"- {a['name']} ({a['size']} bytes) — "
+                    f"attachments/{t['id']}/{os.path.basename(a['file'])}"
+                    for a in atts]
             lines = [f"Ticket {t['id']} — {t['subject']}",
                      f"Matter {m['id']}: {m['client']} — {m['name']}",
                      f"Channel: {t['channel']}  From: {t['from']}  Status: {t['status']}",
                      f"Created: {t['created_at']}  Due: {t['due_at']}"] \
-                + facts + ["", "BODY:", t["body"], "", "TIMELINE:"]
+                + facts + att_lines + ["", "BODY:", t["body"], "", "TIMELINE:"]
             for e in t["timeline"]:
                 tag = {"internal": "INTERNAL NOTE", "public": "PUBLIC REPLY",
                        "system": "SYSTEM"}[e["visibility"]]
@@ -410,6 +467,17 @@ class Store:
             with open(p, "w", encoding="utf-8") as f:
                 f.write("\n".join(lines) + "\n")
             files.append(p)
+            # The attachment files themselves ride along in the export.
+            for a in t.get("attachments") or []:
+                src = os.path.join(self.data_dir, a["file"])
+                if not os.path.exists(src):
+                    continue
+                dst = os.path.join(export_dir, "attachments", t["id"],
+                                   os.path.basename(a["file"]))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(src, "rb") as fsrc, open(dst, "wb") as fdst:
+                    fdst.write(fsrc.read())
+                files.append(dst)
         zpath = os.path.join(export_dir, "intake-export.zip")
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
             for p in files:

@@ -26,9 +26,17 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
 1. You need Python 3 on the machine (Mac and most Linux have it;
    Windows: python.org — this is the one setup step, said plainly).
 2. Copy this folder anywhere, e.g. your Documents folder.
-3. In that folder run: `python3 app.py`
-4. Open this in your browser: http://127.0.0.1:8790/
-5. Stop it: close the window / Ctrl-C. Your records are in
+3. Start it one step: double-click **Start-LemIntake.command**
+   (Mac) or **Start-LemIntake.bat** (Windows), or run
+   `bash start-lemintake.sh` (Linux). Your browser opens on the
+   app by itself. (Mac: if it warns the file is from an
+   unidentified developer, right-click the file and choose Open,
+   once.) By hand instead: in that folder run `python3 app.py`,
+   then open http://127.0.0.1:8790/ yourself.
+4. The first screen is a short **Start here** card — three steps
+   and you're working. It steps aside once your first ticket
+   exists.
+5. Stop it: close the starter window / Ctrl-C. Your records are in
    `data/store.json` — one file you can open and read yourself.
 
 ## The seven screens
@@ -42,7 +50,9 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
   already know (you can add the rest later, on the client's file).
 - **Ticket** — the whole story of one contact: what they said, the
   status buttons, your private notes (never sent) kept apart from
-  replies to the client (saved here — the app does not send), and the
+  replies to the client (saved here — the app does not send), any
+  files that arrived attached to its email (listed by name and
+  size — tap one to download it back), and the
   timeline of everything that happened, in order. When a ticket is
   Closed it locks — nobody can quietly rewrite it.
 - **Client File** — one client's page: the claim facts as real
@@ -60,15 +70,16 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
   first reply (and how long first replies take), which files are
   missing claim facts, how people reach you.
 - **Export** — one click downloads a zip with every record as plain
-  readable files, claim facts included. Your data is yours: take it
-  and leave any time.
+  readable files, claim facts and attachment files included. Your
+  data is yours: take it and leave any time.
 
 ## Honest limits (said up front)
 - Email arrives as files: save `.eml`/`.mbox` files into a folder and
   run `python3 mail_import.py <folder>` — each message becomes a
-  ticket on the right client's file, and importing twice never makes
-  a ticket twice. It does not log into any mailbox by itself, and
-  attachments are not filed yet (the message text is).
+  ticket on the right client's file, its attachments are filed on
+  the ticket (the carrier's letter and the damage photos land with
+  the message, byte for byte), and importing twice never makes
+  a ticket twice. It does not log into any mailbox by itself.
 - There is no password or user accounts yet: run it on a machine and
   network you control.
 - One data file: proven fast at the sizes measured in `load_test.py`
@@ -76,8 +87,9 @@ desk@lemdev.com. Check the trial itself: `python3 test_trial.py`
 
 ## Check it yourself
 ```
-python3 test_core.py   # 21 checks on the engine
-python3 cold_run.py    # 13 checks: a first-time user's exact taps
+python3 test_core.py   # 23 checks on the engine
+python3 cold_run.py    # 14 checks: a first-time user's exact taps
 python3 test_trial.py  # 15 checks on the free-trial rules above
-python3 test_mail.py   # 12 checks: email files become tickets
+python3 test_mail.py   # 15 checks: email files become tickets,
+                       # attachments filed
 ```

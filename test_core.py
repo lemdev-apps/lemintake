@@ -266,6 +266,40 @@ check("C21 export carries the fields (matters.json + per-ticket fact block)",
       "fields in the JSON export and spelled out in the ticket's "
       "own readable file, gap line included")
 
+# --- Batched saves (write-speed slice, 2026-12-29) -----------------------
+BATCH_DATA = os.path.join(HERE, "batch-test-data")
+shutil.rmtree(BATCH_DATA, ignore_errors=True)
+sb2 = Store(BATCH_DATA)
+with open(sb2.path, encoding="utf-8") as f:
+    disk_before = f.read()
+with sb2.batch():
+    bm = sb2.create_matter("Batch Client", "Batch matter")
+    sb2.create_ticket(bm["id"], "email", "batch@example.test",
+                      "Batch ticket", "Made inside a batch.")
+    with open(sb2.path, encoding="utf-8") as f:
+        disk_during = f.read()
+sb2 = Store(BATCH_DATA)  # reload from disk, like the real app does
+check("C22 batched changes write ONCE, at the end of the batch",
+      disk_during == disk_before
+      and len(sb2.data["matters"]) == 1
+      and len(sb2.data["tickets"]) == 1
+      and sb2.data["tickets"][0]["subject"] == "Batch ticket",
+      "inside the batch the file on disk did not change at all; "
+      "after it ended, a fresh load holds the matter + the ticket")
+try:
+    with sb2.batch():
+        sb2.create_ticket(bm["id"], "phone", "batch@example.test",
+                          "Batch ticket two", "Made before the error.")
+        raise RuntimeError("simulated mid-batch failure")
+except RuntimeError:
+    pass
+sb2 = Store(BATCH_DATA)
+check("C23 a batch that fails midway still writes the work already done",
+      len(sb2.data["tickets"]) == 2
+      and sb2.data["tickets"][1]["subject"] == "Batch ticket two",
+      "the ticket created before the simulated failure is on disk "
+      "after a fresh load — bulk work is never silently dropped")
+
 fails = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(fails)}/{len(results)} checks PASS"
       + (f" — FAILED: {fails}" if fails else ""))

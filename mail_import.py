@@ -15,9 +15,12 @@ the right matter, matched two ways, in this order:
 2. SENDER — otherwise, a sender who already has a ticket here lands
    back on that same matter; a new sender starts a new matter.
 
-What the matcher does NOT do: it never matches a partial claim
-number, never guesses from a person's name, and never reads
-attachments. Every import is recorded in the store by Message-ID,
+Attachments ARE filed (2026-12-29): every file attached to a
+message is saved, byte for byte, into the store's attachments
+folder under the ticket it arrived on, listed on the ticket's page
+and included in the full export. What the matcher does NOT do: it
+never matches a partial claim number and never guesses from a
+person's name. Every import is recorded in the store by Message-ID,
 so importing the same folder twice never makes a ticket twice. A
 file that cannot be read as mail is rejected politely — named in
 the report and in import-log.txt in the mail folder — and the run
@@ -84,9 +87,62 @@ def _messages_in_file(path):
         yield _parse_bytes(raw), raw
 
 
+def _safe_name(raw, fallback):
+    """A filename safe to write on any disk: basename only, plain
+    characters only, never empty."""
+    name = os.path.basename((raw or "").strip())
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
+    return name or fallback
+
+
+def _file_attachments(store, msg, ticket):
+    """Save every attachment on msg under the ticket it arrived on
+    and record each one on the ticket. Returns the list of filed
+    attachment records (possibly empty)."""
+    filed = []
+    try:
+        parts = list(msg.iter_attachments())
+    except Exception:
+        return filed
+    if not parts:
+        return filed
+    adir = os.path.join(store.data_dir, "attachments", ticket["id"])
+    os.makedirs(adir, exist_ok=True)
+    for i, part in enumerate(parts):
+        payload = part.get_payload(decode=True)
+        if payload is None:
+            continue
+        name = _safe_name(part.get_filename(),
+                          f"attachment-{i + 1}")
+        base, ext = os.path.splitext(name)
+        candidate, n = name, 2
+        while os.path.exists(os.path.join(adir, candidate)):
+            candidate = f"{base}-{n}{ext}"
+            n += 1
+        with open(os.path.join(adir, candidate), "wb") as f:
+            f.write(payload)
+        rec = {"name": part.get_filename() or candidate,
+               "file": f"attachments/{ticket['id']}/{candidate}",
+               "size": len(payload),
+               "content_type": part.get_content_type()}
+        store.record_attachment(ticket["id"], rec["name"], rec["file"],
+                                rec["size"], rec["content_type"])
+        filed.append(rec)
+    return filed
+
+
 def import_folder(store, mail_dir):
     """Import every .eml/.mbox file in mail_dir into store.
-    Returns a report dict: imported / duplicates / rejected lists."""
+    Returns a report dict: imported / duplicates / rejected lists.
+    The whole run is one store batch: store.json is written once at
+    the end, not once per message — a folder of 50 emails used to
+    pay the full-file write 50+ times. If the trial gate stops the
+    run, the messages already imported in it are still written."""
+    with store.batch():
+        return _import_folder_batched(store, mail_dir)
+
+
+def _import_folder_batched(store, mail_dir):
     report = {"imported": [], "duplicates": [], "rejected": [],
               "blocked": []}
     names = sorted(n for n in os.listdir(mail_dir)
@@ -133,6 +189,7 @@ def import_folder(store, mail_dir):
                     f"{from_name} <{from_addr}>" if from_name else from_addr,
                     subject, body or "(no body text in the email)",
                     due_hours=48)
+                filed = _file_attachments(store, msg, ticket)
             except TrialBlocked:
                 # Trial ended: no new ticket, and NOT recorded as
                 # imported — the same file imports cleanly once the
@@ -146,7 +203,8 @@ def import_folder(store, mail_dir):
             store.record_import(mid, ticket["id"], name)
             report["imported"].append(
                 {"file": name, "ticket": ticket["id"],
-                 "matter": matter["id"], "message_id": mid, "via": via})
+                 "matter": matter["id"], "message_id": mid, "via": via,
+                 "attachments": [a["name"] for a in filed]})
     return report
 
 
@@ -155,9 +213,13 @@ def write_log(mail_dir, report):
     ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     lines = [f"--- import run {ts} ---"]
     for r in report["imported"]:
-        lines.append(f"IMPORTED  {r['file']} -> {r['ticket']} "
-                     f"on {r['matter']} (message-id {r['message_id']}); "
-                     f"filed by {r.get('via', 'sender')}")
+        line = (f"IMPORTED  {r['file']} -> {r['ticket']} "
+                f"on {r['matter']} (message-id {r['message_id']}); "
+                f"filed by {r.get('via', 'sender')}")
+        if r.get("attachments"):
+            line += ("; attachments filed: "
+                     + ", ".join(r["attachments"]))
+        lines.append(line)
     for r in report["duplicates"]:
         lines.append(f"SKIPPED   {r['file']} — already imported before "
                      f"(message-id {r['message_id']}); no second ticket made")
@@ -190,8 +252,12 @@ def main(argv):
     log_path = write_log(mail_dir, report)
     print(f"Imported:  {len(report['imported'])} new ticket(s)")
     for r in report["imported"]:
-        print(f"  {r['file']} -> {r['ticket']} on matter {r['matter']} "
-              f"(filed by {r.get('via', 'sender')})")
+        line = (f"  {r['file']} -> {r['ticket']} on matter {r['matter']} "
+                f"(filed by {r.get('via', 'sender')})")
+        if r.get("attachments"):
+            line += ("; attachments filed: "
+                     + ", ".join(r["attachments"]))
+        print(line)
     print(f"Skipped:   {len(report['duplicates'])} already imported before")
     print(f"Rejected:  {len(report['rejected'])} file(s) could not be used")
     if report.get("blocked"):

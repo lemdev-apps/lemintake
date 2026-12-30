@@ -173,6 +173,25 @@ def page(title, body):
             f"</div></body></html>")
 
 
+def start_here_card():
+    """The first-run card: shown only while the store is completely
+    empty (no client files, no tickets). Three steps, plain words —
+    the screen a brand-new owner meets instead of a blank list."""
+    if store.data["matters"] or store.data["tickets"]:
+        return ""
+    return """<div class='card'><h2>Start here — your first three steps</h2>
+<p><b>1. Someone contacts you?</b> Tap <b>New Ticket</b> below. One
+form puts the contact on that client's file — with the claim facts
+you know now; anything missing is named on the file until you fill
+it in.</p>
+<p><b>2. Work the Chase List.</b> Every ticket carries a due time.
+Anything overdue shows up there and on this screen with a red
+OVERDUE badge, so nothing waits in the dark.</p>
+<p><b>3. Your records are yours.</b> Tap <b>Export All Data</b> any
+time for a full copy of everything — every file, every ticket,
+every attachment. Nothing here is ever sent anywhere.</p></div>"""
+
+
 def home(claim="", peril=""):
     chase = store.chase_list()
     filtering = bool(claim or peril)
@@ -222,6 +241,7 @@ def home(claim="", peril=""):
 <a class='btn light' href='/dashboard'>Dashboard (the whole desk)</a>
 <a class='btn light' href='/chase'>Chase List ({len(chase)} overdue)</a>
 <a class='btn light' href='/export'>Export All Data (one click)</a>
+{start_here_card()}
 {rows}""")
 
 
@@ -265,6 +285,15 @@ missing, and you can add it there any time:</p>
 <a class='btn light' href='/'>Back to Tickets</a>""")
 
 
+def fmt_size(n):
+    """Bytes as plain words: 850 bytes / 12 KB / 1.2 MB."""
+    if n < 1024:
+        return f"{n} bytes"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
 def fmt_span(minutes):
     """Minutes as plain words: 45m / 2h 05m / 1d 3h."""
     m = int(round(minutes))
@@ -286,6 +315,24 @@ def first_reply_line(t):
         return "No first reply was recorded"
     wait = (datetime.now(timezone.utc) - created).total_seconds() / 60.0
     return f"Not yet — waiting {fmt_span(wait)} so far"
+
+
+def attachments_card(t):
+    """Files that arrived with this ticket (mail attachments), each
+    one a tap-to-download link. The files live on this machine, in
+    the data folder — nothing is uploaded anywhere."""
+    atts = t.get("attachments") or []
+    if not atts:
+        return ""
+    rows = "".join(
+        f"<br><a href='/files/{t['id']}/"
+        f"{html.escape(os.path.basename(a['file']), quote=True)}'>"
+        f"{html.escape(a['name'])}</a> ({fmt_size(a['size'])})"
+        for a in atts)
+    return (f"<div class='card'><b>Attachments filed with this "
+            f"ticket:</b>{rows}<br><small>Saved on this machine, "
+            f"with this ticket. Tap a name to download the file."
+            f"</small></div>")
 
 
 def ticket_page(tid):
@@ -316,6 +363,7 @@ def ticket_page(tid):
 <b>From:</b> {html.escape(t['from'])} · <b>Due:</b> {fmt_dt(t['due_at'])}<br>
 <b>First reply:</b> {first_reply_line(t)}</div>
 <div class='card'><b>What they said:</b><br>{html.escape(t['body'])}</div>
+{attachments_card(t)}
 {buttons}
 <h2>Add to this ticket</h2>
 <form method='post' action='/ticket/{tid}/add'>
@@ -466,6 +514,19 @@ still opens, and the full export below always works.</div>
                 self._send(dashboard_page())
             elif p.startswith("/ticket/"):
                 self._send(ticket_page(p.split("/")[2]))
+            elif p.startswith("/files/"):
+                parts = p.split("/")
+                t = store.get_ticket(parts[2])
+                want = parts[3]
+                att = next((a for a in t.get("attachments") or []
+                            if os.path.basename(a["file"]) == want), None)
+                if att is None:
+                    raise KeyError(f"no attachment {want} on {t['id']}")
+                with open(os.path.join(DATA, att["file"]), "rb") as f:
+                    self._send(f.read(),
+                               att["content_type"] or "application/octet-stream",
+                               200, {"Content-Disposition":
+                                     f"attachment; filename={want}"})
             elif p == "/export":
                 edir = os.path.join(DATA, "export")
                 _, counts = store.export_all(edir)
